@@ -3,7 +3,9 @@
 各層は「正常系が通ること」と「不備が塞がれていること」の両方を確かめる。
 1項目でも期待と異なれば FAIL を出して sys.exit(1)。Python の assert は使わない（明示分岐）。
 DB を書き換える検査は、目印を毎回変え、最後に元の値へ戻す（再実行できるように）。
+ホスト側の python3 は 3.9 以降で動く（標準ライブラリのみ）。
 """
+import html.parser
 import json
 import secrets
 import subprocess
@@ -16,6 +18,8 @@ NONCE = "lab" + secrets.token_hex(3)
 ALPHA = "lab-session-alpha"     # 会員5001
 BRAVO = "lab-session-bravo"     # 会員5002
 CHARLIE = "lab-session-charlie"  # 会員5003
+DELTA = "lab-session-delta"     # 会員5004
+ICON_DEFAULTS = {"/static/icons/leaf.svg", "/static/icons/spoon.svg", "/static/icons/pot.svg"}
 
 
 def fail(msg: str):
@@ -47,6 +51,30 @@ def psql(sql: str) -> str:
     if p.returncode != 0:
         fail(f"psql 失敗: {p.stderr.strip()}")
     return p.stdout.strip()
+
+
+class TagCollector(html.parser.HTMLParser):
+    """HTML を実際に解析して、出てきた属性名と <img> の src を集める（文字列の一致だけに頼らない）。"""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.attr_names = set()
+        self.img_srcs = []
+
+    def handle_starttag(self, tag, attrs):
+        for name, _value in attrs:
+            self.attr_names.add(name)
+        if tag == "img":
+            self.img_srcs.append(dict(attrs).get("src"))
+
+    handle_startendtag = handle_starttag
+
+
+def parse_tags(text):
+    collector = TagCollector()
+    collector.feed(text)
+    collector.close()
+    return collector
 
 
 def body_is(text, expected_detail):
@@ -109,7 +137,33 @@ if marker_escaped not in html_body:
 st, body, _ = http("PUT", "/api/members/5001/profile", ALPHA, {"icon_key": "pot"})
 if st != 200 or json.loads(body).get("icon_path") != "/static/icons/pot.svg":
     fail(f"層2: icon_key が既定候補へ正規化されません body={body[:120]}")
-print("PASS 層2(表示): 登録値は文字実体化され、アイコンは既定候補のみ")
+# 出力側のアイコン：入力の検証を通らない経路（DB への直接の書き込み）で、属性を閉じる形の値が
+# icon_path に入っていても、src 属性から抜けた形で出力されないこと（出力時の正規化を外すと落ちる）。
+# 会員5004 の icon_path に目印を入れ、会員5004 の画面（ヘッダーと一覧の両方に出る）で確かめる。
+orig_icon4 = psql("SELECT icon_path FROM lab_members WHERE member_no = 5004;")
+if orig_icon4 not in ICON_DEFAULTS:
+    fail(f"層2: 会員5004 の icon_path が初期値ではありません ({orig_icon4!r})。docker compose down -v からやり直してください")
+icon_seed = f'x" data-m="{NONCE}'
+psql(f"UPDATE lab_members SET icon_path = '{icon_seed}' WHERE member_no = 5004;")
+seeded = psql("SELECT icon_path FROM lab_members WHERE member_no = 5004;")
+pages = [(path, http("GET", path, DELTA)) for path in ("/community", "/mypage")]
+# 判定の前に必ず元へ戻す（途中で落ちても目印を残さない）
+psql(f"UPDATE lab_members SET icon_path = '{orig_icon4}' WHERE member_no = 5004;")
+if seeded != icon_seed:
+    fail("層2: 検査用の icon_path を DB に入れられませんでした")
+for path, (st, page, _) in pages:
+    if st != 200:
+        fail(f"層2: {path}(会員5004) が 200 になりません status={st}")
+    tags = parse_tags(page)
+    if "data-m" in tags.attr_names or f'data-m="{NONCE}"' in page:
+        fail(f"層2: {path} で icon_path の値が src 属性を抜けて出力されています（未エスケープ）")
+    expected_imgs = 5 if path == "/community" else 1
+    if len(tags.img_srcs) < expected_imgs:
+        fail(f"層2: {path} のアイコン画像が {expected_imgs} 個以上出ていません (count={len(tags.img_srcs)})")
+    bad = [src for src in tags.img_srcs if src not in ICON_DEFAULTS]
+    if bad:
+        fail(f"層2: {path} のアイコンが既定候補のパスへ正規化されていません src={bad[:2]}")
+print("PASS 層2(表示): 登録値は文字実体化され、アイコンは既定候補のみ（DB に直接入った値も出力時に正規化）")
 
 # ========== 層3：非公開データの層 ==========
 # 正常系：持ち主(5001)は非公開レシピ帳 7001 を取得できる
