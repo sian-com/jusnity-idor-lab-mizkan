@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 
 BASE = sys.argv[1]
-NONCE = "mk" + secrets.token_hex(4)  # 毎回変わる目印
+NONCE = "lab" + secrets.token_hex(3)  # 毎回変わる目印（24字制限に収まる短い形）
 ALPHA = "lab-session-alpha"          # 会員5001（見る側・書き換えられる側）
 BRAVO = "lab-session-bravo"          # 会員5002（別人の情報を触る側）
 TARGET_NO = 5001
@@ -65,7 +65,7 @@ if pre_audit < 0:
 
 # --- 不備1（変更の層）＋不備2（表示の層） ---
 # 会員B（5002）のセッションで、別人の会員5001 のニックネームを、目印入りの値に更新してみる。
-marker = f"<span id={NONCE}>x</span>"
+marker = f'<b x="{NONCE}">'
 st, body = http("PUT", f"/api/members/{TARGET_NO}/profile", BRAVO, {"nickname": marker})
 if st != 200:
     fail(f"不備1: 別会員の登録情報の更新が拒否されず 200 になる想定ですが status={st} でした")
@@ -80,7 +80,7 @@ if st != 200:
     fail(f"/community が 200 で返りません (status={st})")
 if marker not in html_body:
     fail("不備2: 登録値が素のまま埋め込まれる想定ですが、目印がそのままの形で見つかりません")
-if f"&lt;span id={NONCE}&gt;" in html_body:
+if f"&lt;b x=&quot;{NONCE}&quot;&gt;" in html_body:
     fail("不備2: 値が文字実体化されています（main では未エスケープが想定）")
 print("観測 不備2: 書き換えた値が文字実体化されず、素の HTML として会員5001 の画面に出力される")
 
