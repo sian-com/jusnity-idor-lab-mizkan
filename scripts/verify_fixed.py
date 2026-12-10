@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 
 BASE = sys.argv[1]
-NONCE = "mk" + secrets.token_hex(4)
+NONCE = "lab" + secrets.token_hex(3)
 ALPHA = "lab-session-alpha"     # 会員5001
 BRAVO = "lab-session-bravo"     # 会員5002
 CHARLIE = "lab-session-charlie"  # 会員5003
