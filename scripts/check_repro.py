@@ -8,6 +8,9 @@
 
 判定は「期待する HTTP ステータス・JSON 構造・本文の有無」を1件ずつ確かめ、
 1件でも想定外なら sys.exit(1)。最後に書き換えた値は元へ戻す（再実行できるように）。
+
+ホスト側の python3 は 3.9 以降で動く（標準ライブラリのみ。型注釈の `X | None` は 3.10 以降の
+書き方なので使わない）。
 """
 import json
 import secrets
@@ -17,18 +20,18 @@ import urllib.error
 import urllib.request
 
 BASE = sys.argv[1]
-NONCE = "lab" + secrets.token_hex(3)  # 毎回変わる目印（24字制限に収まる短い形）
+NONCE = "lab" + secrets.token_hex(3)  # 毎回変わる目印（短い形にして、値の長さを制限した構成に当てても同じ所で判定できるようにする）
 ALPHA = "lab-session-alpha"          # 会員5001（見る側・書き換えられる側）
 BRAVO = "lab-session-bravo"          # 会員5002（別人の情報を触る側）
 TARGET_NO = 5001
 
 
-def fail(msg: str) -> None:
+def fail(msg):
     print(f"FAIL: {msg}", file=sys.stderr)
     sys.exit(1)
 
 
-def http(method: str, path: str, session: str | None = None, body: dict | None = None):
+def http(method, path, session=None, body=None):
     req = urllib.request.Request(BASE + path, method=method)
     if session:
         req.add_header("Cookie", f"lab_session={session}")
@@ -43,7 +46,7 @@ def http(method: str, path: str, session: str | None = None, body: dict | None =
         return e.code, e.read().decode("utf-8", "replace")
 
 
-def audit_count() -> int:
+def audit_count():
     p = subprocess.run(
         ["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "lab_circle",
          "-t", "-A", "-c", "SELECT count(*) FROM lab_audit_events;"],

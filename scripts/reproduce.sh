@@ -7,12 +7,18 @@ cd "$(dirname "$0")/.."
 PORT="${LAB_PORT:-18320}"
 BASE_URL="http://127.0.0.1:${PORT}"
 
-for cmd in curl python3; do
+for cmd in curl python3 docker; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "ERROR: required command not found: ${cmd}" >&2
     exit 1
   fi
 done
+
+# 判定本体（check_repro.py）は Python 3.9 以降で動く。古い python3 のまま進めて途中で落ちないよう先に確かめる。
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'; then
+  echo "ERROR: python3 は 3.9 以降が必要です（現在: $(python3 --version 2>&1)）" >&2
+  exit 1
+fi
 
 echo "=== [0] ready の確認 (${BASE_URL}/ready) ==="
 ready_ok=0
